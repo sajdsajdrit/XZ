@@ -1,0 +1,177 @@
+.:
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+local LOCK_OFFSET = Vector3.new(1.75, 0.25, 0)
+local KEY_BIND = Enum.KeyCode.LeftShift
+local enabled = false
+
+local oldGui = playerGui:FindFirstChild("SajidShiftLock")
+if oldGui then oldGui:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "SajidShiftLock"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = playerGui
+
+local btn = Instance.new("TextButton")
+btn.Size = UDim2.new(0, 118, 0, 38)
+btn.Position = UDim2.new(1, -134, 0.65, 0)
+btn.BackgroundColor3 = Color3.fromRGB(46, 16, 101)
+btn.TextColor3 = Color3.fromRGB(245, 243, 255)
+btn.Font = Enum.Font.GothamBold
+btn.TextSize = 13
+btn.Text = "Shift Lock: OFF"
+btn.Active = true
+btn.Draggable = true
+btn.Parent = gui
+Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
+
+local stroke = Instance.new("UIStroke", btn)
+stroke.Color = Color3.fromRGB(168, 85, 247)
+stroke.Thickness = 1.5
+
+-- نقطة الوسط فقط
+local dot = Instance.new("Frame")
+dot.Name = "CenterDot"
+dot.AnchorPoint = Vector2.new(0.5, 0.5)
+dot.Position = UDim2.new(0.5, 0, 0.5, 0)
+dot.Size = UDim2.new(0, 6, 0, 6)
+dot.BackgroundColor3 = Color3.fromRGB(216, 180, 254)
+dot.BorderSizePixel = 0
+dot.Visible = false
+dot.Parent = gui
+Instance.new("UICorner", dot).CornerRadius = UDim.new(1, 0)
+
+local dotStroke = Instance.new("UIStroke", dot)
+dotStroke.Color = Color3.fromRGB(24, 14, 38)
+dotStroke.Thickness = 1
+
+local function pulseDot()
+ if not enabled then return end
+ dot.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+ local expand = TweenService:Create(dot, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+  Size = UDim2.new(0, 12, 0, 12)
+ })
+ local shrink = TweenService:Create(dot, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+  Size = UDim2.new(0, 6, 0, 6)
+ })
+
+ expand:Play()
+ expand.Completed:Once(function()
+  shrink:Play()
+  shrink.Completed:Once(function()
+   dot.BackgroundColor3 = Color3.fromRGB(216, 180, 254)
+  end)
+ end)
+end
+
+local function getChar()
+ local char = player.Character
+ if not char then return nil, nil end
+ local hum = char:FindFirstChildOfClass("Humanoid")
+ local hrp = char:FindFirstChild("HumanoidRootPart")
+ if not hum or not hrp or hum.Health <= 0 then return nil, nil end
+ return hum, hrp
+end
+
+local function applyState(state)
+ enabled = state
+ dot.Visible = enabled
+ local hum = select(1, getChar())
+
+ if enabled then
+  btn.BackgroundColor3 = Color3.fromRGB(126, 34, 206)
+  btn.Text = "Shift Lock: ON"
+  if hum then
+   hum.AutoRotate = false
+   hum.CameraOffset = LOCK_OFFSET
+  end
+  if not UserInputService.TouchEnabled then
+   pcall(function()
+    UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+   end)
+  end
+ else
+  btn.BackgroundColor3 = Color3.fromRGB(46, 16, 101)
+  btn.Text = "Shift Lock: OFF"
+  if hum then
+   hum.AutoRotate = true
+   hum.CameraOffset = Vector3.zero
+  end
+  if not UserInputService.TouchEnabled then
+   pcall(function()
+    UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+   end)
+  end
+ end
+end
+
+btn.MouseButton1Click:Connect(function()
+ applyState(not enabled)
+end)
+
+UserInputService.InputBegan:Connect(function(input, gp)
+ if input.KeyCode == KEY_BIND and not gp then
+  applyState(not enabled)
+  return
+ end
+
+ if enabled and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+  if input.UserInputType == Enum.UserInputType.MouseButton1 then
+   local pos = UserInputService:GetMouseLocation()
+   local bPos, bSize = btn.AbsolutePosition, btn.AbsoluteSize
+   if pos.X >= bPos.X and pos.X <= bPos.X + bSize.X and pos.Y >= bPos.Y and pos.Y <= bPos.Y + bSize.Y then
+    return
+   end
+  end
+  pulseDot()
+ end
+end)
+
+local function hookTool(tool)
+ if tool:IsA("Tool") then
+  tool.Activated:Connect(pulseDot)
+ end
+end
+
+player.CharacterAdded:Connect(function(char)
+ local hum = char:WaitForChild("Humanoid")
+ task.wait(0.2)
+ if enabled then
+  hum.AutoRotate = false
+  hum.CameraOffset = LOCK_OFFSET
+ else
+  hum.CameraOffset = Vector3.zero
+ end
+ for _, child in ipairs(char:GetChildren()) do hookTool(child) end
+ char.ChildAdded:Connect(hookTool)
+end)
+
+if player.Character then
+ for _, child in ipairs(player.Character:GetChildren()) do hookTool(child) end
+ player.Character.ChildAdded:Connect(hookTool)
+end
+
+RunService.RenderStepped:Connect(function()
+ if not enabled then return end
+ local camera = workspace.CurrentCamera
+ local hum, hrp = getChar()
+ if not camera or not hum or not hrp then return end
+
+ hum.AutoRotate = false
+ hum.CameraOffset = LOCK_OFFSET
+
+ local look = camera.CFrame.LookVector
+ local flatLook = Vector3.new(look.X, 0, look.Z)
+ if flatLook.Magnitude > 0.001 then
+  local targetCF = CFrame.lookAt(hrp.Position, hrp.Position + flatLook.Unit)
+  hrp.CFrame = hrp.CFrame:Lerp(targetCF, 0.35)
+ end
+end)
